@@ -111,15 +111,14 @@ def book(title, author):
 def add(entry):
     unknown = set(entry) - {"citation", "livre", "auteur", "page", "themes", "note"}
     if unknown:
-        sys.exit(f"Champs inconnus : {', '.join(sorted(unknown))}")
+        raise ValueError(f"Champs inconnus : {', '.join(sorted(unknown))}")
     quote = unicodedata.normalize("NFC", entry.get("citation") or "").strip()
     title = " ".join((entry.get("livre") or "").split())
     if not norm(quote) or not title:
-        sys.exit("Il faut au moins 'citation' et 'livre'.")
+        raise ValueError("Il faut au moins la citation et le livre.")
     for old in load():
         if norm(old["citation"]) == norm(quote):
-            print(f"Déjà présente : {old['fichier']}")
-            return
+            return "Déjà présente", old["fichier"]
     book_path, title, author = book(title, " ".join((entry.get("auteur") or "").split()))
 
     words = quote.split()
@@ -143,7 +142,45 @@ def add(entry):
     # La page du livre affiche chaque citation en entier.
     with book_path.open("a", encoding="utf-8") as f:
         f.write(f"\n![[{path.stem}]]\n")
-    print(f"Ajoutée : {path.relative_to(ROOT)}")
+    return "Ajoutée", str(path.relative_to(ROOT))
+
+
+def existing(name):
+    """Chemin d'une citation connue ; refuse tout autre fichier."""
+    if name not in {c["fichier"] for c in load()}:
+        raise ValueError("Citation introuvable.")
+    return ROOT / name
+
+
+def edit(name, entry):
+    """Remplace texte, page, thèmes et commentaire ; garde les autres propriétés de la note."""
+    path, quote = existing(name), (entry.get("citation") or "").strip()
+    if not norm(quote):
+        raise ValueError("Le texte de la citation est vide.")
+    head = re.match(r"---\n(.*?)\n---", path.read_text(encoding="utf-8"), re.S)
+    kept, skip = [], False
+    for line in head[1].splitlines() if head else []:
+        if re.match(r"(page|tags):", line):
+            skip = True
+        elif not (skip and re.match(r"\s*-\s|\s+\S", line)):
+            skip = False
+            kept.append(line)
+    tags = list(dict.fromkeys(t for t in map(tag, entry.get("themes") or []) if t))
+    kept += [f"page: {q(str(entry.get('page') or ''))}"]
+    kept += ["tags:"] + [f"  - {q(t)}" for t in tags] if tags else ["tags: []"]
+    lines = ["---", *kept, "---", ""] + [f"> {l}".rstrip() for l in quote.splitlines()]
+    if (entry.get("note") or "").strip():
+        lines += ["", entry["note"].strip()]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def delete(name):
+    path = existing(name)
+    for p in BOOKS.glob("*.md"):
+        text = p.read_text(encoding="utf-8")
+        if f"![[{path.stem}]]" in text:
+            p.write_text(text.replace(f"\n![[{path.stem}]]\n", ""), encoding="utf-8")
+    path.unlink()
 
 
 def main():
@@ -153,7 +190,10 @@ def main():
     if cmd == "add":
         data = json.load(sys.stdin)
         for entry in data if isinstance(data, list) else [data]:
-            add(entry)
+            try:
+                print(" : ".join(add(entry)))
+            except ValueError as e:
+                sys.exit(str(e))
     elif cmd == "search":
         words = norm(" ".join(args)).split()
         hits = [c for c in load() if all(

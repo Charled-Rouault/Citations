@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Mes citations</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#faf8f4, #1b1a18); --card: light-dark(#fff, #262421); --text: light-dark(#2a2622, #ebe6dd);
+  --soft: light-dark(#6f675d, #a59c8f); --line: light-dark(#e5dfd5, #3a3732); --accent: light-dark(#8a3b2a, #e09a80); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 28px 18px 80px; }
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+h1 { font: 600 26px/1.2 Georgia, serif; margin: 0; flex: 1; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 7px 13px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+.main { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+input, select, textarea { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.filters input { grid-column: 1 / -1; }
+#count { color: var(--soft); font-size: 14px; margin: 14px 0; }
+article { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px 12px; margin-bottom: 14px; }
+blockquote { margin: 0 0 12px; font: 19px/1.6 Georgia, serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+.source { color: var(--soft); font-size: 15px; }
+.note { margin: 10px 0 0; padding-left: 12px; border-left: 2px solid var(--line); white-space: pre-wrap; font-size: 15px; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 10px; }
+.foot button { border: 0; padding: 5px 0; font-size: 14px; color: var(--soft); }
+.foot button:hover { color: var(--accent); text-decoration: underline; }
+.foot .tag { color: var(--accent); }
+.gap { flex: 1; }
+dialog { width: min(600px, calc(100vw - 24px)); background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+dialog::backdrop { background: #0008; }
+dialog h2 { font: 600 20px Georgia, serif; margin: 0 0 14px; }
+label { display: block; font-size: 14px; color: var(--soft); margin-bottom: 12px; }
+label input, label textarea { display: block; margin-top: 4px; color: var(--text); font-size: 16px; }
+.two { display: grid; grid-template-columns: 3fr 1fr; gap: 10px; }
+.actions { display: flex; gap: 8px; }
+#error { color: var(--accent); min-height: 1.5em; margin: 0 0 8px; }
+#toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#toast.on { opacity: 1; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Mes citations</h1><button id="random">Au hasard</button><button id="new" class="main">Ajouter</button></header>
+  <div class="filters">
+    <input id="search" type="search" placeholder="Chercher un mot, un livre, un auteur" aria-label="Chercher">
+    <select id="book" aria-label="Livre"></select>
+    <select id="theme" aria-label="Thème"></select>
+  </div>
+  <p id="count" role="status"></p>
+  <div id="list"></div>
+</main>
+<dialog id="dialog">
+  <form id="form">
+    <h2 id="title"></h2>
+    <label>Citation<textarea name="citation" rows="5" required></textarea></label>
+    <div id="origin">
+      <label>Livre<input name="livre" list="books" required autocomplete="off"></label>
+      <label>Auteur<input name="auteur" list="authors" autocomplete="off"></label>
+    </div>
+    <div class="two">
+      <label>Thèmes, séparés par des virgules<input name="themes" autocomplete="off"></label>
+      <label>Page<input name="page" autocomplete="off"></label>
+    </div>
+    <label>Commentaire<textarea name="note" rows="2"></textarea></label>
+    <p id="error" role="alert"></p>
+    <div class="actions"><button id="delete" type="button">Supprimer</button><span class="gap"></span>
+      <button id="cancel" type="button">Annuler</button><button id="save" class="main">Enregistrer</button></div>
+  </form>
+  <datalist id="books"></datalist><datalist id="authors"></datalist>
+</dialog>
+<div id="toast" role="status"></div>
+<script>
+const $ = id => document.getElementById(id), form = $('form');
+let all = [], editing = null, single = null;
+const norm = s => String(s).replace(/œ/gi, 'oe').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’]/g, "'").toLowerCase();
+const uniq = a => [...new Set(a.filter(Boolean))].sort((x, y) => x.localeCompare(y, 'fr'));
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+const button = (text, run, cls) => { const b = el('button', cls, text); b.onclick = run; return b; };
+function toast(text) { $('toast').textContent = text; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 3500); }
+function options(node, first, values) { const old = node.value; node.replaceChildren(new Option(first, ''), ...values.map(v => new Option(v, v))); node.value = values.includes(old) ? old : ''; }
+
+function visible() {
+  const words = norm($('search').value).split(/\s+/).filter(Boolean);
+  return all.filter(c => (!$('book').value || c.livre === $('book').value) && (!$('theme').value || c.themes.includes($('theme').value))
+    && words.every(w => norm([c.citation, c.livre, c.auteur, c.note, ...c.themes].join(' ')).includes(w)));
+}
+function card(c) {
+  const a = el('article'); a.append(el('blockquote', '', c.citation));
+  const s = el('div', 'source'); s.append(c.auteur ? c.auteur + ', ' : '', el('cite', '', c.livre), c.page ? ', p. ' + c.page : ''); a.append(s);
+  if (c.note) a.append(el('p', 'note', c.note));
+  const f = el('div', 'foot');
+  c.themes.forEach(t => f.append(button('#' + t, () => { single = null; $('theme').value = t; draw(); }, 'tag')));
+  f.append(el('span', 'gap'), button('Copier', () => copy(c)), button('Modifier', () => open(c)));
+  a.append(f); return a;
+}
+function draw() {
+  const found = visible(), shown = single ? [single] : found;
+  $('list').replaceChildren(...shown.map(card));
+  $('count').textContent = single ? 'Une citation au hasard. ' : !all.length ? 'Aucune citation pour le moment.' : !found.length ? 'Aucune citation ne correspond.' : found.length + (found.length > 1 ? ' citations' : ' citation');
+  if (single) $('count').append(button('Tout revoir', () => { single = null; draw(); }));
+}
+async function copy(c) {
+  try { await navigator.clipboard.writeText(`« ${c.citation} »\n${[c.auteur, c.livre, c.page && 'p. ' + c.page].filter(Boolean).join(', ')}`); toast('Copiée.'); }
+  catch { toast('La copie a été refusée par le navigateur.'); }
+}
+async function load() {
+  try {
+    const r = await fetch('/api/citations'); if (!r.ok) throw 0;
+    all = (await r.json()).map(c => ({ ...c, themes: [].concat(c.themes || []) })).sort((a, b) => String(b.ajout).localeCompare(String(a.ajout)));
+  } catch { $('count').textContent = 'Le serveur des citations ne répond pas.'; return; }
+  single = null;
+  options($('book'), 'Tous les livres', uniq(all.map(c => c.livre)));
+  options($('theme'), 'Tous les thèmes', uniq(all.flatMap(c => c.themes)));
+  $('books').replaceChildren(...uniq(all.map(c => c.livre)).map(v => new Option(v, v)));
+  $('authors').replaceChildren(...uniq(all.map(c => c.auteur)).map(v => new Option(v, v)));
+  draw();
+}
+function open(c) {
+  editing = c; form.reset(); $('error').textContent = '';
+  $('title').textContent = c ? 'Modifier la citation' : 'Ajouter une citation';
+  $('origin').hidden = !!c; form.livre.required = !c; $('delete').hidden = !c;
+  if (c) { form.citation.value = c.citation; form.page.value = c.page; form.note.value = c.note; form.themes.value = c.themes.join(', '); }
+  $('dialog').showModal();
+}
+async function send(action, body) {
+  $('error').textContent = ''; $('save').disabled = $('delete').disabled = true; $('save').textContent = 'Enregistrement…';
+  try {
+    const r = await fetch('/api/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error);
+    $('dialog').close(); toast(d.message); await load();
+  } catch (e) { $('error').textContent = e.message || "L'enregistrement a échoué."; }
+  finally { $('save').disabled = $('delete').disabled = false; $('save').textContent = 'Enregistrer'; }
+}
+form.onsubmit = e => {
+  e.preventDefault();
+  const v = Object.fromEntries(new FormData(form)); v.themes = v.themes.split(',').map(t => t.trim()).filter(Boolean);
+  if (editing) { delete v.livre; delete v.auteur; v.fichier = editing.fichier; }
+  send(editing ? 'edit' : 'add', v);
+};
+form.livre.onchange = () => { const k = all.find(c => c.livre === form.livre.value); if (k && !form.auteur.value) form.auteur.value = k.auteur; };
+$('delete').onclick = () => { if (confirm('Supprimer cette citation ?')) send('delete', { fichier: editing.fichier }); };
+$('cancel').onclick = () => $('dialog').close();
+$('new').onclick = () => open(null);
+$('random').onclick = () => { const pool = visible().filter(c => c !== single); if (pool.length) { single = pool[Math.floor(Math.random() * pool.length)]; draw(); } };
+['search', 'book', 'theme'].forEach(id => $(id).oninput = () => { single = null; draw(); });
+load();
+</script>
+</body>
+</html>
