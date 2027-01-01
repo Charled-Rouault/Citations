@@ -51,6 +51,15 @@ def refresh():
             LOCK.release()
 
 
+def save(message):
+    """Met à jour le site, enregistre et envoie ; faux si l'envoi a échoué."""
+    publier.build()
+    git("add", "-A", "Citations", "Livres", "docs")
+    if subprocess.run(["git", "-C", str(db.ROOT), "diff", "--cached", "--quiet"]).returncode:
+        git("commit", "-q", "-m", message)
+    return git("push", "-q")
+
+
 def change(action, body):
     with LOCK:
         pull()
@@ -65,12 +74,7 @@ def change(action, body):
         else:
             db.delete(body["fichier"])
             status, message = "Supprimée", "Supprime une citation"
-        git("add", "-A", "Citations", "Livres")
-        if subprocess.run(["git", "-C", str(db.ROOT), "diff", "--cached", "--quiet"]).returncode == 0:
-            return {"message": "Rien n'a changé."}
-        saved = git("commit", "-q", "-m", message)
-        sent = saved and git("push", "-q")
-    threading.Thread(target=publier.publish, daemon=True).start()
+        sent = save(message)
     return {"message": status + ("." if sent else ", mais pas encore envoyée sur GitHub.")}
 
 
@@ -123,8 +127,9 @@ class Handler(BaseHTTPRequestHandler):
 def keep_up():
     """Toutes les dix minutes, reprend les changements faits dans Obsidian et met le site à jour."""
     while True:
-        refresh()
-        publier.publish()
+        with LOCK:
+            pull()
+            save("Met à jour le site")
         time.sleep(600)
 
 
