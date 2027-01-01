@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import citations as db
+import publier
 
 PAGE = Path(__file__).with_name("page.html")
 HOSTS = {"localhost", "127.0.0.1", *filter(None, os.environ.get("CITATIONS_HOSTS", "").split(","))}
@@ -69,6 +70,7 @@ def change(action, body):
             return {"message": "Rien n'a changé."}
         saved = git("commit", "-q", "-m", message)
         sent = saved and git("push", "-q")
+    threading.Thread(target=publier.publish, daemon=True).start()
     return {"message": status + ("." if sent else ", mais pas encore envoyée sur GitHub.")}
 
 
@@ -118,8 +120,17 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def keep_up():
+    """Toutes les dix minutes, reprend les changements faits dans Obsidian et met le site à jour."""
+    while True:
+        refresh()
+        publier.publish()
+        time.sleep(600)
+
+
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8770
     for folder in (db.QUOTES, db.BOOKS):
         folder.mkdir(parents=True, exist_ok=True)
+    threading.Thread(target=keep_up, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

@@ -77,6 +77,7 @@ label input, label textarea { display: block; margin-top: 4px; color: var(--text
 </dialog>
 <div id="toast" role="status"></div>
 <script>
+const PUBLIC = false;  // publier.py met true dans la version du site public, en lecture seule
 const $ = id => document.getElementById(id), form = $('form');
 let all = [], editing = null, single = null;
 const norm = s => String(s).replace(/œ/gi, 'oe').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[’]/g, "'").toLowerCase();
@@ -89,7 +90,7 @@ function options(node, first, values) { const old = node.value; node.replaceChil
 function visible() {
   const words = norm($('search').value).split(/\s+/).filter(Boolean);
   return all.filter(c => (!$('book').value || c.livre === $('book').value) && (!$('theme').value || c.themes.includes($('theme').value))
-    && words.every(w => norm([c.citation, c.livre, c.auteur, c.note, ...c.themes].join(' ')).includes(w)));
+    && words.every(w => norm([c.citation, c.livre, c.auteur, c.note || '', ...c.themes].join(' ')).includes(w)));
 }
 function card(c) {
   const a = el('article'); a.append(el('blockquote', '', c.citation));
@@ -97,7 +98,8 @@ function card(c) {
   if (c.note) a.append(el('p', 'note', c.note));
   const f = el('div', 'foot');
   c.themes.forEach(t => f.append(button('#' + t, () => { single = null; $('theme').value = t; draw(); }, 'tag')));
-  f.append(el('span', 'gap'), button('Copier', () => copy(c)), button('Modifier', () => open(c)));
+  f.append(el('span', 'gap'), button('Copier', () => copy(c)));
+  if (!PUBLIC) f.append(button('Modifier', () => open(c)));
   a.append(f); return a;
 }
 function draw() {
@@ -112,7 +114,7 @@ async function copy(c) {
 }
 async function load() {
   try {
-    const r = await fetch('/api/citations'); if (!r.ok) throw 0;
+    const r = await fetch(PUBLIC ? 'citations.json' : '/api/citations', { cache: 'no-cache' }); if (!r.ok) throw 0;
     all = (await r.json()).map(c => ({ ...c, themes: [].concat(c.themes || []) })).sort((a, b) => String(b.ajout).localeCompare(String(a.ajout)));
   } catch { $('count').textContent = 'Le serveur des citations ne répond pas.'; return; }
   single = null;
@@ -147,7 +149,7 @@ form.onsubmit = e => {
 form.livre.onchange = () => { const k = all.find(c => c.livre === form.livre.value); if (k && !form.auteur.value) form.auteur.value = k.auteur; };
 $('delete').onclick = () => { if (confirm('Supprimer cette citation ?')) send('delete', { fichier: editing.fichier }); };
 $('cancel').onclick = () => $('dialog').close();
-$('new').onclick = () => open(null);
+$('new').onclick = () => open(null); $('new').hidden = PUBLIC;
 $('random').onclick = () => { const pool = visible().filter(c => c !== single); if (pool.length) { single = pool[Math.floor(Math.random() * pool.length)]; draw(); } };
 ['search', 'book', 'theme'].forEach(id => $(id).oninput = () => { single = null; draw(); });
 load();
