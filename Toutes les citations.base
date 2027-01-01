@@ -1,0 +1,48 @@
+filters:
+  and:
+    - file.inFolder("Citations")
+properties:
+  file.name:
+    displayName: Citation
+  note.livre:
+    displayName: Livre
+  note.auteur:
+    displayName: Auteur
+  note.page:
+    displayName: Page
+  note.tags:
+    displayName: Thèmes
+  note.ajout:
+    displayName: Ajoutée le
+views:
+  - type: table
+    name: Par livre
+    groupBy:
+      property: note.livre
+      direction: ASC
+    order:
+      - file.name
+      - note.auteur
+      - note.page
+      - note.tags
+  - type: table
+    name: Par auteur
+    groupBy:
+      property: note.auteur
+      direction: ASC
+    order:
+      - file.name
+      - note.livre
+      - note.page
+      - note.tags
+  - type: table
+    name: Dernières ajoutées
+    order:
+      - file.name
+      - note.livre
+      - note.auteur
+      - note.tags
+      - note.ajout
+    sort:
+      - property: note.ajout
+        direction: DESC
